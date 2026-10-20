@@ -4,6 +4,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Bots = require(script.Bots)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Conveyor = require(script.Conveyor)
 local Data = require(script.Data)
@@ -16,6 +17,7 @@ local world = Map.build()
 Plots.init(world.plots)
 Steal.init()
 Conveyor.start(world.beltStart, world.beltEnd)
+Bots.start()
 
 local function onCharacterAdded(player: Player, character: Model)
 	if character.Parent == nil then

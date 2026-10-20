@@ -44,12 +44,13 @@ end
 local function watchCarry(thief: Player, carry: Carry)
 	local placed = carry.placed
 	local victim = placed.plot.owner
+	local victimBot = placed.plot.bot
 
 	while carrying[thief] == carry do
 		task.wait(0.1)
 
-		if placed.built.model.Parent == nil or placed.plot.owner ~= victim then
-			-- The owner left and their base was cleared; the steal is off.
+		if placed.built.model.Parent == nil or placed.plot.owner ~= victim or placed.plot.bot ~= victimBot then
+			-- The owner left (or a player took over the bot's base) and it was cleared; the steal is off.
 			finish(thief, carry)
 			return
 		end
@@ -94,7 +95,7 @@ end
 
 local function onStealRequested(thief: Player, placed: Plots.Placed)
 	local victim = placed.plot.owner
-	if victim == nil or placed.carrier ~= nil then
+	if (victim == nil and placed.plot.bot == nil) or placed.carrier ~= nil then
 		return
 	end
 	if carrying[thief] then
@@ -135,7 +136,13 @@ local function onStealRequested(thief: Player, placed: Plots.Placed)
 	carrying[thief] = carry
 
 	Remotes.notify(thief, "Run back to your base!", "info")
-	Remotes.notify(victim, `{thief.DisplayName} is stealing your {placed.def.name}! Touch them to get it back!`, "bad")
+	if victim then
+		Remotes.notify(
+			victim,
+			`{thief.DisplayName} is stealing your {placed.def.name}! Touch them to get it back!`,
+			"bad"
+		)
+	end
 
 	task.spawn(watchCarry, thief, carry)
 end

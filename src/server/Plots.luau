@@ -27,6 +27,7 @@ export type Placed = {
 export type PlotState = {
 	geo: Map.PlotGeometry,
 	owner: Player?,
+	bot: string?, -- name of the computer rival holding this base, if any
 	slots: { [number]: Placed },
 	vault: number,
 	lockedUntil: number,
@@ -122,6 +123,72 @@ local function updateLabels(plot: PlotState)
 	else
 		geo.lockLabel.Text = "🔒 Lock base"
 	end
+end
+
+-- Turns on the laser door. Returns false if the lock is still on cooldown.
+function Plots.lock(plot: PlotState): boolean
+	local now = os.clock()
+	if now < plot.lockReadyAt then
+		return false
+	end
+	plot.lockedUntil = now + Config.LOCK_DURATION
+	plot.lockReadyAt = plot.lockedUntil + Config.LOCK_COOLDOWN
+	applyLockVisuals(plot)
+	updateLabels(plot)
+	return true
+end
+
+-- Clears every brainrot and resets the lock, leaving an empty unowned base.
+local function reset(plot: PlotState)
+	for _, placed in plot.slots do
+		placed.built.model:Destroy()
+	end
+	table.clear(plot.slots)
+	plot.owner = nil
+	plot.bot = nil
+	plot.vault = 0
+	plot.lockedUntil = 0
+	plot.lockReadyAt = 0
+	plot.geo.signLabel.Text = "Empty Base"
+	plot.geo.laser.Transparency = 1
+	plot.lockShown = false
+	updateLabels(plot)
+end
+
+-- Bases with no player and no bot.
+function Plots.freePlots(): { PlotState }
+	local result = {}
+	for _, plot in plots do
+		if plot.owner == nil and plot.bot == nil then
+			table.insert(result, plot)
+		end
+	end
+	return result
+end
+
+function Plots.botPlots(): { PlotState }
+	local result = {}
+	for _, plot in plots do
+		if plot.bot ~= nil then
+			table.insert(result, plot)
+		end
+	end
+	return result
+end
+
+function Plots.setBot(plot: PlotState, name: string)
+	reset(plot)
+	plot.bot = name
+	plot.geo.signLabel.Text = `🤖 {name}'s Base`
+	updateLabels(plot)
+end
+
+function Plots.count(plot: PlotState): number
+	local count = 0
+	for _ in plot.slots do
+		count += 1
+	end
+	return count
 end
 
 function Plots.remove(placed: Placed)
@@ -222,8 +289,14 @@ end
 
 -- Gives a joining player a free base and rebuilds their saved brainrots. Returns nil if all bases are taken.
 function Plots.claim(player: Player, saved: Data.SaveData): PlotState?
-	for _, plot in plots do
+	-- Prefer an empty base; otherwise a real player bumps a bot out of its base.
+	local candidates = Plots.freePlots()
+	for _, plot in Plots.botPlots() do
+		table.insert(candidates, plot)
+	end
+	for _, plot in candidates do
 		if plot.owner == nil then
+			reset(plot)
 			plot.owner = player
 			plot.vault = saved.vault
 			plot.lockedUntil = 0
@@ -264,18 +337,7 @@ function Plots.release(player: Player)
 		return
 	end
 	byPlayer[player] = nil
-	for _, placed in plot.slots do
-		placed.built.model:Destroy()
-	end
-	table.clear(plot.slots)
-	plot.owner = nil
-	plot.vault = 0
-	plot.lockedUntil = 0
-	plot.lockReadyAt = 0
-	plot.geo.signLabel.Text = "Empty Base"
-	plot.geo.laser.Transparency = 1
-	plot.lockShown = false
-	updateLabels(plot)
+	reset(plot)
 end
 
 local function connectPads(plot: PlotState)
@@ -298,14 +360,9 @@ local function connectPads(plot: PlotState)
 		if player == nil or player ~= plot.owner then
 			return
 		end
-		local now = os.clock()
-		if now < plot.lockReadyAt then
+		if not Plots.lock(plot) then
 			return
 		end
-		plot.lockedUntil = now + Config.LOCK_DURATION
-		plot.lockReadyAt = plot.lockedUntil + Config.LOCK_COOLDOWN
-		applyLockVisuals(plot)
-		updateLabels(plot)
 		Remotes.notify(player, `Base locked for {Config.LOCK_DURATION} seconds!`, "good")
 	end)
 
@@ -327,6 +384,7 @@ function Plots.init(geometry: { Map.PlotGeometry })
 		local plot: PlotState = {
 			geo = geo,
 			owner = nil,
+			bot = nil,
 			slots = {},
 			vault = 0,
 			lockedUntil = 0,
@@ -348,6 +406,8 @@ function Plots.init(geometry: { Map.PlotGeometry })
 					local income = Plots.incomeOf(plot)
 					plot.vault += income
 					owner:SetAttribute("Income", income)
+				end
+				if owner or plot.bot then
 					if Plots.isLocked(plot) ~= plot.lockShown then
 						applyLockVisuals(plot)
 					end
